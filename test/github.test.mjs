@@ -18,6 +18,9 @@ test('snapshot contract rejects unsupported versions and malformed rows while ac
   assert.throws(()=>validateSnapshot({...snapshot,version:999}),/unsupported/);
   assert.throws(()=>validateSnapshot({...snapshot,current:[null]}),/invalid/);
   assert.throws(()=>validateSnapshot({...snapshot,defaults:[]}),/invalid/);
+  assert.doesNotThrow(()=>validateSnapshot({...snapshot,conflictRoutines:[
+    {id:'boiler',name:'Dud schedule',editable:true,days:['FR'],time:'19:00',actions:[{group:'dud',verb:'off'}]},
+  ]}));
 });
 
 test('latest result skips malformed entries and selects by Alexa fetch time, decoding UTF-8',async t=>{
