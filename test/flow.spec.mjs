@@ -1,15 +1,27 @@
 import { expect, test } from '@playwright/test';
 import { artifact, dinnerRows, saved, snapshot } from './fixtures.mjs';
+import { shabbatDates } from '../plan.mjs';
 
 const fakeToken='github_pat_example_for_test';
 const api='https://api.github.com/repos/aisrael615/shabbat-dashboard/actions/**';
-async function mock(context,{partial=false,firstStatus=200,withConflict=false}={}) {
+async function mock(context,{partial=false,firstStatus=200,withConflict=false,modern=false}={}) {
   const state={dispatches:0,hold:false,interrupt:false,firstStatus};
   const initial=withConflict?{...snapshot,conflictRoutines:[
     {id:'daily-ac',name:'Daily AC off',time:'19:00',days:['SU','MO','TU','WE','TH','FR','SA'],actions:[{group:'ac',verb:'off'}],editable:true},
   ]}:snapshot;
   const cors={'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'GET, POST, OPTIONS'};
-  await context.route('https://www.hebcal.com/**',route=>route.fulfill({json:{items:[]},headers:cors}));
+  const daily={...initial.conflictRoutines[0],enabled:true,weekly:true,managed:false,timezone:'Asia/Jerusalem',
+    actions:[{device:'AC',type:'turnOff',group:'ac',verb:'off'}]};
+  if(modern){
+    initial.current=[dinnerRows[0]];
+    initial.routines=[daily,{id:'disabled',name:'Saturday disabled',enabled:false,weekly:true,managed:false,
+      time:'07:30',days:['SA'],editable:true,actions:[{device:'Couch',type:'turnOn'}]}];
+  }
+  const week=shabbatDates(new Date());
+  await context.route('https://www.hebcal.com/**',route=>route.fulfill({json:{items:modern?[
+    {category:'candles',date:week[0].toISOString().slice(0,10)+'T16:30:00+02:00'},
+    {category:'havdalah',date:week[1].toISOString().slice(0,10)+'T17:30:00+02:00'},
+  ]:[]},headers:cors}));
   await context.route('https://api.open-meteo.com/**',route=>route.fulfill({json:{current:{temperature_2m:23}},headers:cors}));
   await context.route(api,async route=>{
     const url=new URL(route.request().url());
@@ -21,11 +33,12 @@ async function mock(context,{partial=false,firstStatus=200,withConflict=false}={
     if(path.endsWith('/dispatches')) {
       state.dispatches++;
       const request=route.request().postDataJSON();
+      state.request=request;
       if(request.inputs.mode==='apply') {
         const plan=JSON.parse(request.inputs.plan);
         expect(plan.settings.dinner).toMatchObject({enabled:true,start:'18:30',end:'20:00',temp:23,fan:60});
         expect(plan.revision).toBe(snapshot.revision);
-        expect(plan.conflictIds).toEqual(withConflict?['daily-ac']:[]);
+        if(!modern)expect(plan.conflictIds).toEqual(withConflict?['daily-ac']:[]);
       }
       return send({workflow_run_id:request.inputs.mode==='snapshot'?43:42});
     }
@@ -39,7 +52,7 @@ async function mock(context,{partial=false,firstStatus=200,withConflict=false}={
       version:1,snapshot:{...saved,current:[dinnerRows[1]]},verified:[dinnerRows[1]],
       operations:[{label:'Friday dinner AC off',status:'confirmed'},{label:'Friday dinner AC on',status:'not_attempted'}],
       error:'The schedule was only partially applied. Review the Alexa snapshot.',
-    }:{version:1,verified:dinnerRows,snapshot:saved,operations:[]});
+    }:{version:1,verified:dinnerRows,snapshot:modern?{...saved,routines:initial.routines}:saved,operations:[]});
     if(path.endsWith('/artifacts')) return send({artifacts:[{id:1,created_at:'2026-11-27T10:00:01Z'}]},state.firstStatus);
     return send({},404);
   });
@@ -134,4 +147,45 @@ test('shows reviewed conflict removals before permitting Apply, without exposing
   await apply.click();
   await expect(page.locator('#applyStatus')).toHaveText('Alexa confirmed 2 changes.');
   expect(state.dispatches).toBe(1);
+});
+
+test('new plans start empty and require a reviewed replacement choice',async ({page,context})=>{
+  const state=await mock(context,{modern:true,withConflict:true});
+  await connect(page);
+  await expect(page.locator('#githubStatus')).toHaveText('GitHub connected.');
+  await expect(page.locator('#weekend')).toContainText('16:30');
+  const dinner=page.locator('#ac details').first();
+  await dinner.locator('summary').click();
+  await expect(dinner.getByRole('checkbox',{name:'Enabled'})).not.toBeChecked();
+  await dinner.getByRole('checkbox',{name:'Enabled'}).check();
+  await page.getByRole('button',{name:'Review changes'}).click();
+  await expect(page.locator('#reviewList')).toContainText('Shabbat | Fri 18:30');
+  await expect(page.locator('#conflictList select')).toHaveValue('keep');
+  await page.getByRole('button',{name:'Cancel review'}).click();
+  expect(state.dispatches).toBe(0);
+  await page.getByRole('button',{name:'Review changes'}).click();
+  await page.locator('#conflictList select').selectOption('trim');
+  await page.getByRole('checkbox',{name:/confirm this replacement/i}).check();
+  await page.getByRole('button',{name:'Apply to Alexa',exact:true}).click();
+  await expect(page.locator('#applyStatus')).toHaveText('Alexa confirmed 2 changes.');
+  expect(JSON.parse(state.request.inputs.plan).resolutions).toEqual([{id:'daily-ac',change:'trim',confirm:false}]);
+});
+
+test('Manage Routines shows real-window occurrences and reviews a weekday-affecting edit',async ({page,context})=>{
+  const state=await mock(context,{modern:true,withConflict:true});
+  await connect(page);
+  await expect(page.locator('#githubStatus')).toHaveText('GitHub connected.');
+  await page.getByRole('button',{name:'Manage Routines'}).click();
+  await expect(page.locator('#manageList')).toContainText('07:30 · Saturday disabled · Disabled');
+  await expect(page.locator('#manageList')).toContainText('19:00 · Daily AC off · Enabled');
+  const detail=page.locator('#manageList details').filter({hasText:'Daily AC off'});
+  await detail.locator('summary').click();
+  await detail.getByLabel('Scheduled time').fill('19:15');
+  await detail.getByRole('button',{name:'Review edit'}).click();
+  await expect(page.locator('#reviewList')).toContainText('outside Shabbat');
+  await page.getByRole('checkbox',{name:'I confirm this change'}).check();
+  await page.getByRole('button',{name:'Apply to Alexa'}).click();
+  await expect(page.locator('#applyStatus')).toHaveText('Alexa confirmed 2 changes.');
+  expect(state.request.inputs.mode).toBe('manage');
+  expect(JSON.parse(state.request.inputs.plan)).toMatchObject({id:'daily-ac',change:'edit',time:'19:15',confirm:true});
 });

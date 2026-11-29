@@ -21,6 +21,11 @@ export function validateSnapshot(data) {
       (item.editable && !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(item.time))))) {
     throw Error('The Alexa routine conflict list is invalid. Refresh Alexa.');
   }
+  if(data.routines!==undefined && (!Array.isArray(data.routines) || data.routines.some(item=>
+    !row(item) || typeof item.id!=='string' || !Array.isArray(item.actions) || item.actions.some(action=>
+      !action || typeof action.type!=='string' || typeof action.device!=='string')))) {
+    throw Error('The Alexa routine list is invalid. Refresh Alexa.');
+  }
   return data;
 }
 
@@ -136,7 +141,7 @@ export async function runWorkflow(token,mode,plan,started) {
 
 export async function waitForRun(token,id) {
   if(!Number.isSafeInteger(id) || id<=0) throw Error('Invalid GitHub run ID.');
-  const deadline=Date.now()+12*60*1000;
+  const deadline=Date.now()+40*60*1000;
   let missingArtifact=0;
   while(Date.now()<deadline) {
     await wait(3500);

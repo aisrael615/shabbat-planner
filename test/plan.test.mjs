@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { conflictChanges, events, israelZone, reviewChanges, shabbatDates, slots } from '../plan.mjs';
+import { conflictChanges, events, israelZone, reviewChanges, routineTitle, shabbatDates, shabbatOccurrences, slots, titledKey } from '../plan.mjs';
 
 const draft=()=>Object.fromEntries(slots.map(([key,,kind,day])=>[key,kind==='ac'
   ? {enabled:false,start:'18:30',end:'20:00',temp:23.5,fan:60} : {enabled:false,start:'00:00',day}]));
@@ -59,4 +59,31 @@ test('conflict review preserves weekdays, checks AC windows, and flags complex r
   assert.deepEqual(changes.map(row=>[row.id,row.change,row.keep]),[
     ['a','trim',['SA','MO']],['b','delete',[]],['e','delete',[]],['f','review',undefined],
   ]);
+});
+test('titles are ASCII, concise and keep the logical ID after a time edit',()=>{
+  for(const event of events(draft())){
+    const title=routineTitle(event);
+    assert.match(title,/^[\x20-\x7e]+$/);
+    assert.ok(title.length<=50,title);
+    assert.equal(titledKey(title),event.key);
+    assert.equal(titledKey(routineTitle({...event,time:'23:50'})),event.key);
+  }
+});
+test('the upcoming Shabbat list includes disabled and repeated weekend occurrences in time order',()=>{
+  const rows=shabbatOccurrences([
+    {id:'daily',name:'Daily',days:['SU','MO','TU','WE','TH','FR','SA'],times:['19:00','08:00'],time:'19:00',weekly:true,enabled:true},
+    {id:'weekend',name:'Saturday disabled',days:['SA'],time:'07:30',weekly:true,enabled:false},
+    {id:'day',name:'Friday morning',days:['FR'],time:'09:00',weekly:true,enabled:true},
+  ],{start:'16:30',end:'17:30'});
+  assert.deepEqual(rows.map(row=>[row.id,row.at,row.enabled]),[['daily','19:00',true],['weekend','07:30',false],['daily','08:00',true]]);
+});
+test('multiple Dud periods may cross Friday midnight and cannot overlap or run longer than three hours',()=>{
+  const settings=draft();
+  settings.boiler={dud1:{enabled:true,day:0,start:'23:30',end:'00:10'},dud2:{enabled:true,day:1,start:'07:00',end:'08:00'}};
+  assert.equal(events(settings).find(row=>row.key==='dud1Off').day,1);
+  settings.boiler.dud2.start='00:00';
+  settings.boiler.dud2.end='01:00';
+  assert.throws(()=>events(settings),/overlap/);
+  settings.boiler.dud2={enabled:true,day:1,start:'07:00',end:'11:00'};
+  assert.throws(()=>events(settings),/three hours/);
 });

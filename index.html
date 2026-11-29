@@ -35,7 +35,11 @@
     </form>
     <p id="githubStatus" role="status"></p>
   </section>
-  <div class="layout">
+  <nav class="buttons" aria-label="Planner modes">
+    <button type="button" data-mode="plan" aria-pressed="true">Plan Shabbat</button>
+    <button type="button" data-mode="manage" aria-pressed="false">Manage Routines</button>
+  </nav>
+  <div class="layout" id="planScreen">
     <form id="editor" class="panel">
       <h2>Set the schedule</h2>
       <p>Enabled actions repeat each week in Alexa after you apply them.</p>
@@ -43,8 +47,13 @@
       <div id="ac"></div>
       <h3>Blinds and couch</h3>
       <div id="devices"></div>
+      <h3>Hot water · Dud</h3>
+      <p class="hint">Each heating period includes an OFF time.</p>
+      <div id="boiler"></div>
+      <p id="boilerWarning" class="hint" role="status"></p>
       <p id="validation" role="status"></p>
       <button class="primary" type="submit">Review changes</button>
+      <button type="button" id="newDraft">Start new draft</button>
     </form>
     <section class="panel">
       <h2>Timeline</h2>
@@ -55,6 +64,11 @@
       <div id="timeline"></div>
     </section>
   </div>
+  <section class="panel" id="manageScreen" hidden aria-label="Manage Routines">
+    <h2>Upcoming Shabbat routines</h2>
+    <div id="manageList"></div>
+    <p id="manageStatus" role="status"></p>
+  </section>
   <section class="panel" id="review" hidden aria-labelledby="reviewTitle">
     <h2 id="reviewTitle" tabindex="-1">Review changes</h2>
     <div id="reviewList"></div>
@@ -63,7 +77,7 @@
       <ul id="conflictList"></ul>
       <label id="confirmConflictRow" hidden><input type="checkbox" id="confirmConflicts"> I approve the listed routine removals</label>
     </section>
-    <div class="buttons"><button id="applyAlexa" class="primary" type="button">Apply to Alexa</button><a id="runLink" target="_blank" rel="noopener noreferrer" hidden>View GitHub run</a></div>
+    <div class="buttons"><button id="applyAlexa" class="primary" type="button">Apply to Alexa</button><button id="cancelReview" type="button">Cancel review</button><a id="runLink" target="_blank" rel="noopener noreferrer" hidden>View GitHub run</a></div>
     <p id="applyStatus" role="status"></p>
     <ul id="outcomes"></ul>
   </section>
